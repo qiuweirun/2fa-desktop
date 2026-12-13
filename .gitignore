@@ -1,0 +1,19 @@
+.task
+.wails
+bin
+frontend/dist
+frontend/node_modules
+
+# Local vaults and backups: these hold secrets, never commit them.
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.2fabak
+.2fa_app.ini
+
+# Editor and OS noise
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
