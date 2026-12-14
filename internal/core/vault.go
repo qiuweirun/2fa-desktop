@@ -114,7 +114,7 @@ func (v *Vault) Unlock(password string) error {
 		return err
 	}
 	v.Touch()
-	return v.createSession()
+	return v.StartSession()
 }
 
 // UnlockWithToken unlocks the store using a token previously cached in the
@@ -170,8 +170,9 @@ func (v *Vault) ForgetSession() {
 	}
 }
 
-// createSession builds a session and caches it in the keyring.
-func (v *Vault) createSession() error {
+// StartSession builds a session for the unlocked vault and caches it in the
+// keyring, so the next start does not ask for the password again.
+func (v *Vault) StartSession() error {
 	sessionKey, err := DeriveSessionKey(v.store.Verifier())
 	if err != nil {
 		return err

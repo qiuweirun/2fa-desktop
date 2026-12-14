@@ -6,6 +6,7 @@ import { Events } from "@wailsio/runtime";
 import { codes, entries, toAccounts, vault, type Account } from "./api";
 import AddDialog from "./components/AddDialog.vue";
 import EntryList from "./components/EntryList.vue";
+import SetupView from "./components/SetupView.vue";
 import UnlockView from "./components/UnlockView.vue";
 
 const ready = ref(false);
@@ -15,10 +16,6 @@ const list = ref<Account[]>([]);
 const query = ref("");
 const notice = ref("");
 const showAdd = ref(false);
-const showSetup = ref(false);
-const password = ref("");
-const setupError = ref("");
-const busy = ref(false);
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
@@ -67,22 +64,15 @@ async function remove(entry: Account) {
   }
 }
 
-async function setupVault() {
-  if (busy.value) return;
-  setupError.value = "";
-  busy.value = true;
-  try {
-    await vault.setup(password.value);
-    password.value = "";
-    showSetup.value = false;
-    initialized.value = true;
-    unlocked.value = true;
-    await refresh();
-  } catch (e) {
-    setupError.value = String(e);
-  } finally {
-    busy.value = false;
-  }
+async function onCreated() {
+  initialized.value = true;
+  unlocked.value = true;
+  await refresh();
+}
+
+async function onUnlocked() {
+  unlocked.value = true;
+  await refresh();
 }
 
 async function lock() {
@@ -96,9 +86,7 @@ onMounted(async () => {
   initialized.value = status.initialized;
   unlocked.value = status.unlocked;
 
-  if (!status.initialized) {
-    showSetup.value = true;
-  } else if (status.unlocked) {
+  if (status.initialized && status.unlocked) {
     await refresh();
   }
 
@@ -123,7 +111,12 @@ onUnmounted(() => {
 <template>
   <div v-if="!ready" class="loading">Loading…</div>
 
-  <UnlockView v-else-if="!unlocked" @unlocked="refresh()" />
+  <SetupView
+    v-else-if="!initialized"
+    @created="onCreated"
+  />
+
+  <UnlockView v-else-if="!unlocked" @unlocked="onUnlocked" />
 
   <div v-else class="app">
     <header class="topbar">
@@ -166,29 +159,6 @@ onUnmounted(() => {
     </div>
 
     <AddDialog v-if="showAdd" @close="showAdd = false" @added="refresh(); showAdd = false" />
-
-    <div v-if="showSetup" class="overlay">
-      <div class="dialog" role="dialog" aria-modal="true">
-        <h2>Create your vault</h2>
-        <p class="hint">
-          This password protects every secret. It cannot be recovered, so keep
-          it somewhere safe.
-        </p>
-        <input
-          v-model="password"
-          type="password"
-          placeholder="Master password (at least 8 characters)"
-          autocomplete="new-password"
-          @keyup.enter="setupVault"
-        />
-        <p v-if="setupError" class="error" role="alert">{{ setupError }}</p>
-        <div class="row">
-          <button class="primary" :disabled="busy || password.length < 8" @click="setupVault">
-            {{ busy ? "Creating…" : "Create vault" }}
-          </button>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 

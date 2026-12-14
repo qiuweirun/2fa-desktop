@@ -39,11 +39,17 @@ func (s *VaultService) Status() Status {
 
 // Setup creates the vault with a master password. It is only valid on a
 // fresh installation.
+//
+// The vault is unlocked and a session is created, so the user does not
+// have to type the password again on the next start.
 func (s *VaultService) Setup(password string) error {
 	if s.vault.Store().Initialized() {
 		return errors.New("the vault already exists")
 	}
-	return s.vault.Store().Initialize(password)
+	if err := s.vault.Store().Initialize(password); err != nil {
+		return err
+	}
+	return s.vault.StartSession()
 }
 
 // Unlock opens the vault with the master password.
