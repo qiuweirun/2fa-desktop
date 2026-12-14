@@ -33,6 +33,12 @@ jobs:
           node-version: "22"
 
       - name: Install the Wails CLI
+        # The runner is Linux and the Linux build of the Wails runtime needs
+        # the GTK and WebKit development headers through cgo, which the
+        # runner does not have. Turning cgo off builds the command line tool
+        # without them.
+        env:
+          CGO_ENABLED: "0"
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
       - name: Install the frontend dependencies
