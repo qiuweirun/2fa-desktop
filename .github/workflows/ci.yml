@@ -5,6 +5,14 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+# A new push to the same branch cancels the run that is still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend:
     name: Backend
@@ -14,8 +22,33 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27"
+          # The latest 1.27 patch release. It carries the standard library
+          # security fixes that the vulnerability scan checks for, so a
+          # patch release is picked up without editing this file.
+          go-version: "1.27.x"
           cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install the Wails CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Install the frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Generate the bindings
+        # The TypeScript bindings are generated from the Go services, so a
+        # change on the Go side cannot drift away from the frontend.
+        run: wails3 generate bindings -f '' -clean=true -ts -i
+
+      - name: Build the frontend
+        # This has to happen before the Go checks: main.go embeds
+        # frontend/dist, and that directory is not part of the repository.
+        working-directory: frontend
+        run: npm run build
 
       - name: Check the formatting
         run: test -z "$(gofmt -l .)"
@@ -34,6 +67,16 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
 
+      - name: Build the Windows binary
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: >-
+          go build -tags production -trimpath
+          -ldflags="-w -s -H windowsgui"
+          -o bin/2fa-desktop.exe .
+
   frontend:
     name: Frontend
     runs-on: ubuntu-latest
@@ -45,13 +88,10 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Install the dependencies
         run: npm ci
-
-      - name: Type check and build
-        run: npm run build
 
       - name: Audit the dependencies
         run: npm audit --audit-level=high

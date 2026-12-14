@@ -39,6 +39,9 @@ export function SetIdleTimeout(minutes: number): $CancellablePromise<void> {
 /**
  * Setup creates the vault with a master password. It is only valid on a
  * fresh installation.
+ * 
+ * The vault is unlocked and a session is created, so the user does not
+ * have to type the password again on the next start.
  */
 export function Setup(password: string): $CancellablePromise<void> {
     return $Call.ByID(3143960192, password);
