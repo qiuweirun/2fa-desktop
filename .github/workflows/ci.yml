@@ -18,9 +18,9 @@ jobs:
     name: Backend
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           # The latest 1.27 patch release. It carries the standard library
           # security fixes that the vulnerability scan checks for, so a
@@ -28,7 +28,7 @@ jobs:
           go-version: "1.27.x"
           cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
 
@@ -40,9 +40,24 @@ jobs:
         run: npm ci
 
       - name: Generate the bindings
-        # The TypeScript bindings are generated from the Go services, so a
-        # change on the Go side cannot drift away from the frontend.
+        # The bindings are generated for the release target. The runner is
+        # Linux, and the Linux build of the Wails runtime needs the GTK and
+        # WebKit development headers, which the runner does not have. The
+        # Windows build needs neither cgo nor those headers, and the
+        # generated TypeScript does not depend on the platform.
+        env:
+          GOOS: windows
+          CGO_ENABLED: "0"
         run: wails3 generate bindings -f '' -clean=true -ts -i
+
+      - name: Check that the bindings are up to date
+        run: |
+          if ! git diff --quiet -- frontend/bindings; then
+            echo "::error::The TypeScript bindings are out of date."
+            echo "Run 'wails3 task common:generate:bindings' and commit the result."
+            git diff --stat -- frontend/bindings
+            exit 1
+          fi
 
       - name: Build the frontend
         # This has to happen before the Go checks: main.go embeds
@@ -51,18 +66,29 @@ jobs:
         run: npm run build
 
       - name: Check the formatting
-        run: test -z "$(gofmt -l .)"
+        run: |
+          files=$(git ls-files '*.go')
+          test -z "$(gofmt -l $files)"
 
       - name: Vet
+        env:
+          GOOS: windows
+          CGO_ENABLED: "0"
         run: go vet ./...
 
       - name: Test
-        run: go test -race -coverprofile=coverage.out ./...
+        # The internal packages hold all the logic and do not depend on the
+        # Wails runtime, so they run natively with the race detector. The
+        # root package is covered by the vet and the build below.
+        run: go test -race -coverprofile=coverage.out ./internal/...
 
       - name: Report the coverage
         run: go tool cover -func=coverage.out | tail -1
 
       - name: Check for known vulnerabilities
+        env:
+          GOOS: windows
+          CGO_ENABLED: "0"
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
@@ -84,9 +110,9 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
 
