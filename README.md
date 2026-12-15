@@ -81,10 +81,15 @@ wails3 task dev
 ├── internal/core/       # 纯逻辑：加密、存储、OTP、二维码、备份（零框架依赖）
 ├── internal/service/    # Wails 绑定层：唯一的前后端边界
 ├── frontend/            # Vue 3 + TypeScript
-└── docs/PRD.md          # 需求文档（中英双语）
+└── docs/
+    ├── PRD.md           # 需求文档（中英双语）
+    ├── PRD.en.md
+    └── ENGINEERING-NOTES.md  # 工程经验沉淀：踩坑、根因与处理方式
 ```
 
 `internal/core` 不 import 任何 Wails 类型，所有安全逻辑都在这一层，可独立单测。
+
+> 构建、测试或 CI 出问题时，先查 [docs/ENGINEERING-NOTES.md](./docs/ENGINEERING-NOTES.md) 的速查表。
 
 ## 路线图 / Roadmap
 
