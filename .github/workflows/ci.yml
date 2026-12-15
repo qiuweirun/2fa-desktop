@@ -25,7 +25,13 @@ jobs:
           # The latest 1.27 patch release. It carries the standard library
           # security fixes that the vulnerability scan checks for, so a
           # patch release is picked up without editing this file.
+          #
+          # check-latest matters here: without it setup-go prefers the
+          # version that is already in the runner image, which can be an
+          # older patch release than the one the vulnerability database
+          # already flags.
           go-version: "1.27.x"
+          check-latest: true
           cache: true
 
       - uses: actions/setup-node@v7
