@@ -5,6 +5,8 @@ import { Events } from "@wailsio/runtime";
 
 import { codes, entries, toAccounts, vault, type Account } from "./api";
 import AddDialog from "./components/AddDialog.vue";
+import ConfirmDialog from "./components/ConfirmDialog.vue";
+import EditDialog from "./components/EditDialog.vue";
 import EntryList from "./components/EntryList.vue";
 import SetupView from "./components/SetupView.vue";
 import UnlockView from "./components/UnlockView.vue";
@@ -16,6 +18,10 @@ const list = ref<Account[]>([]);
 const query = ref("");
 const notice = ref("");
 const showAdd = ref(false);
+const showEdit = ref(false);
+const editing = ref<Account | null>(null);
+const pendingDelete = ref<Account | null>(null);
+const deleting = ref(false);
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
@@ -54,13 +60,27 @@ async function copy(id: number) {
   }
 }
 
-async function remove(entry: Account) {
-  if (!window.confirm(`Delete ${entry.name || entry.account}?`)) return;
+function openEdit(entry: Account) {
+  editing.value = entry;
+  showEdit.value = true;
+}
+
+function cancelDelete() {
+  pendingDelete.value = null;
+}
+
+async function confirmDelete() {
+  const entry = pendingDelete.value;
+  if (!entry || deleting.value) return;
+  deleting.value = true;
   try {
     await entries.remove(entry.id);
+    pendingDelete.value = null;
     await refresh();
   } catch (e) {
     flash(String(e));
+  } finally {
+    deleting.value = false;
   }
 }
 
@@ -128,7 +148,12 @@ onUnmounted(() => {
         spellcheck="false"
       />
       <button class="primary" @click="showAdd = true">Add</button>
-      <button class="icon" title="Lock the vault" @click="lock">🔒</button>
+      <button
+        class="icon"
+        title="Lock the vault"
+        aria-label="Lock the vault"
+        @click="lock"
+      >🔒</button>
     </header>
 
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
@@ -140,7 +165,8 @@ onUnmounted(() => {
           :key="entry.id"
           :entry="entry"
           @copy="copy"
-          @remove="remove"
+          @edit="openEdit"
+          @remove="pendingDelete = $event"
         />
       </ul>
 
@@ -159,6 +185,23 @@ onUnmounted(() => {
     </div>
 
     <AddDialog v-if="showAdd" @close="showAdd = false" @added="refresh(); showAdd = false" />
+
+    <EditDialog
+      v-if="showEdit && editing"
+      :entry="editing"
+      @close="showEdit = false"
+      @saved="refresh(); showEdit = false"
+    />
+
+    <ConfirmDialog
+      v-if="pendingDelete"
+      title="Delete this account?"
+      :message="`${pendingDelete.name || pendingDelete.account || 'This account'} will be removed from the vault. This cannot be undone.`"
+      confirm-label="Delete"
+      danger
+      @confirm="confirmDelete"
+      @cancel="cancelDelete"
+    />
   </div>
 </template>
 
@@ -244,49 +287,5 @@ button.icon {
   font-size: 12px;
   color: var(--text-faint);
   max-width: 320px;
-}
-
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.35);
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  z-index: 20;
-}
-
-.dialog {
-  width: 100%;
-  max-width: 420px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);
-}
-
-.dialog h2 {
-  font-size: 15px;
-  font-weight: 500;
-  margin: 0;
-}
-
-.dialog .hint {
-  margin: 0;
-}
-
-.row {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.error {
-  margin: 0;
-  color: var(--danger);
-  font-size: 13px;
 }
 </style>

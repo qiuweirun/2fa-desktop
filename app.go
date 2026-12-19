@@ -18,6 +18,10 @@ const (
 	eventFocusPanel = "ui:focus-panel"
 )
 
+// windowTitle is what the user sees in the title bar, on the task bar and
+// in the notification area.
+const windowTitle = "2FA验证器"
+
 // appContext holds the pieces the application wires together.
 type appContext struct {
 	app        *application.App
@@ -36,6 +40,10 @@ type appContext struct {
 func setup() *appContext {
 	ctx := &appContext{}
 
+	// The shell needs to know which program the windows belong to before
+	// any of them exist, otherwise the title bar keeps a generic icon.
+	setAppUserModelID(appUserModelID)
+
 	store, err := openStore()
 	if err != nil {
 		log.Fatalf("open the vault: %v", err)
@@ -52,6 +60,10 @@ func setup() *appContext {
 	ctx.app = application.New(application.Options{
 		Name:        "2fa-desktop",
 		Description: "A local-first desktop two-factor authentication app",
+		// The icon for the window and the task bar. The executable itself
+		// carries the same image as a resource, which Windows prefers when
+		// it is there.
+		Icon: appIcon(),
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
@@ -75,7 +87,7 @@ func setup() *appContext {
 	ctx.app.RegisterService(application.NewService(ctx.codeSvc))
 
 	ctx.mainWindow = ctx.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "2fa-desktop",
+		Title:            windowTitle,
 		Width:            480,
 		Height:           640,
 		MinWidth:         380,
@@ -97,6 +109,10 @@ func setup() *appContext {
 	ctx.setupShortcuts()
 	ctx.startTicker()
 
+	// The window handle only exists once the application starts, so the
+	// icon is applied from a goroutine that waits for it.
+	applyWindowIcon(windowTitle, appIcon())
+
 	return ctx
 }
 
@@ -117,7 +133,7 @@ func (c *appClipboard) Text() (string, bool) {
 func (c *appContext) setupTray() {
 	tray := c.app.SystemTray.New()
 	tray.SetIcon(trayIcon())
-	tray.SetTooltip("2fa-desktop")
+	tray.SetTooltip(windowTitle)
 
 	menu := application.NewMenu()
 	menu.Add("Show").OnClick(func(*application.Context) {

@@ -341,6 +341,68 @@ if err == nil {
 
 结果：**终端零输出**，日志落到 `%APPDATA%\2fa-desktop\2fa-desktop.log`，同时避免 GUI 程序向不存在的 stderr 写入。
 
+### 5.3 应用图标分三层，各有各的做法
+
+| 位置 | 由谁决定 | 做法 |
+|---|---|---|
+| 资源管理器 / 快捷方式 | **exe 资源** | `wails3 generate syso` 把 ico 编译成资源（`RT_GROUP_ICON` id 3） |
+| 任务栏 / Alt+Tab | **窗口图标** | `WM_SETICON` + 窗口类图标 `GCLP_HICON` |
+| 标题栏左侧 16×16 | Windows 11 **不显示**（见 5.5） | 无解，除非自己画标题栏 |
+
+图标源文件是 `build/appicon.png`，由 `build/make_icon.py` 用超采样绘制（无 PIL 依赖），
+`build/build.sh` 把「画图 → 生成 ico → 注入资源 → 构建前端 → 编译」串成一步。
+
+### 5.4 Wails v3.1.0 的图标函数产出的是空白图标
+
+`pkg/w32` 的 `CreateSmallHIconFromImage` / `CreateLargeHIconFromImage` **传 PNG 或 ICO 都会得到空白图标**：
+
+- **PNG 路径**：`iconResourceData` 直接把 PNG 字节返回，但 `CreateIconFromResourceEx` 要的是**完整的 ICO 文件**（ICONDIR + 目录项 + 图像数据），裸 PNG 不合法。
+- **ICO 路径**：`selectICOImage` 返回的是**单个图像条目**（缺 ICONDIR 头），同样不是合法 ICO。
+
+而且 `application_windows.go` 里的 `windowsApp.setIcon` 是**空实现**（`_ []byte`），
+所以 `application.Options.Icon` 在 Windows 上**完全无效** —— 正因为无人走这条路径，这个 bug 才一直没被发现。
+
+> 验证方法：把生成的句柄存回 PNG 看内容。
+> `w32.SaveHIconAsPNG(hIcon, path)` 存出来只有 79 字节（空图），一眼就能看出。
+
+**可行的做法**：把图标放进 exe 资源，运行时按资源 ID 加载：
+
+```go
+icon := w32.LoadIconWithResourceID(w32.GetModuleHandle(""), iconResourceID)
+w32.SetWindowIcon(hwnd, icon)
+w32.SetApplicationIcon(uintptr(hwnd), icon)   // 窗口类图标
+```
+
+### 5.5 Windows 11 标题栏不显示未打包应用的图标
+
+这一条排查了很久，逐项验证过：
+
+| 项 | 状态 |
+|---|---|
+| exe 资源里有正确图标（`Icon.ExtractAssociatedIcon` 能提出挂锁） | ✅ |
+| `WM_GETICON` 的 `ICON_SMALL` / `ICON_BIG` / `ICON_SMALL2` | ✅ 全部有效句柄 |
+| 窗口类图标 `GCLP_HICON` | ✅ |
+| `SetCurrentProcessExplicitAppUserModelID` 已设置 | ✅ |
+| `SetWindowPos` + `SWP_FRAMECHANGED` / `RedrawWindow` 触发重绘 | ✅ |
+| 窗口创建前（`WM_CREATE`）与创建后都试过 | ✅ |
+
+**仍然不显示**。结论是 Windows 11 对**未打包**（没有开始菜单项、未注册 AUMID）的 Win32 应用，
+标题栏不画应用图标 —— 原来那个"通用占位图标"只是**完全没有图标**时的兜底。
+
+**两条出路**：
+
+1. **真正安装**：用 NSIS 打包，创建开始菜单快捷方式并注册 AUMID，装上之后标题栏就会显示。
+2. **自己画标题栏**：`Frameless: true` + 在 HTML 里做标题条（图标 + 名称 + 最小化/关闭按钮），需要自己处理拖动。
+
+### 5.6 验证图标是否真的生效，别只看代码
+
+用 PowerShell 把窗口图标取出来存成 PNG，一眼就知道：
+
+```powershell
+$h = [W]::SendMessage($hwnd, 0x007F, [IntPtr]1, [IntPtr]::Zero)  # ICON_BIG
+[System.Drawing.Icon]::FromHandle($h).ToBitmap().Save("icon.png")
+```
+
 ---
 
 ## 6. CI 排障：5 层叠加的问题
@@ -581,6 +643,43 @@ curl -sL -H "Authorization: Bearer $TOKEN" \
 - **不要把 token 打印到输出里**（用变量传递，不 `echo`）。
 - 匿名调用 API 配额很低，容易撞上 403 `rate limit`；带 token 就稳定了。
 - `actions/jobs/<id>/logs` 端点**即使仓库是公开的也需要认证**。
+
+### 7.7 高 DPI 下截图的坐标系会骗人
+
+两个独立的坑叠在一起：
+
+1. **`CopyFromScreen` 用逻辑坐标**（DPI-unaware 进程会被虚拟化），而 **UIA 的 `BoundingRectangle` 是物理坐标**。混用两个来源，截到的是完全无关的区域 —— 表现是"图像被压扁、内容错位"，很容易误判成渲染 bug。
+2. **`PrintWindow` 不绘制窗口图标**（图标由 DWM 绘制），也拿不到 WebView2 的真实布局。
+
+**解法**：脚本开头把进程设成 per-monitor aware，之后 `GetWindowRect` 和 `CopyFromScreen` 就都是物理坐标了。
+
+```powershell
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class D {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr ctx);
+}
+"@
+[D]::SetProcessDpiAwarenessContext([IntPtr](-4))   # PER_MONITOR_AWARE_V2
+```
+
+顺带一个数字对照：同一台机器上，`GetWindowRect` 报 `480x640`（逻辑），UIA 报 `698x904`（物理），
+缩放比约 **1.454**。
+
+### 7.8 用 UI Automation 驱动 WebView 里的元素
+
+坐标点击在 WebView2 里非常不可靠（按钮 hover 才显形、DPI 换算、窗口会移动）。UIA 更稳：
+
+| 用途 | 方法 |
+|---|---|
+| 填输入框 | `ValuePattern.SetValue("...")` —— 比 `SendKeys` 可靠得多 |
+| 点按钮 | `InvokePattern.Invoke()` —— **完全不需要坐标** |
+| 找元素 | `NameProperty` 精确匹配 |
+
+**纯图标按钮必须加 `aria-label`**：HTML 按钮的可访问名称取自**内容**而不是 `title`，
+所以 `<button title="Edit">✎</button>` 的 Name 是 `✎`，屏幕阅读器也读不出"编辑"是什么。
+加上 `aria-label` 后 UIA 和读屏软件都正常了 —— 这既是可访问性修复，也让自动化测试可靠。
 
 ---
 

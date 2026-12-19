@@ -72,7 +72,7 @@ function onFile(event: Event) {
     <div class="dialog" role="dialog" aria-modal="true">
       <header>
         <h2>Add an account</h2>
-        <button class="icon" @click="emit('close')">✕</button>
+        <button class="icon" aria-label="Close" @click="emit('close')">✕</button>
       </header>
 
       <div class="tabs">

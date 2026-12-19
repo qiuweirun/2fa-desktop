@@ -52,8 +52,14 @@ func openStore() (*core.Store, error) {
 
 // trayIcon returns the tray icon.
 //
-// A tiny built-in icon is used so the application works without shipping
-// binary assets; a proper icon file replaces it later.
+// The icon is embedded so the application needs no external asset files at
+// runtime.
 func trayIcon() []byte {
 	return trayIconPNG
+}
+
+// appIcon returns the application icon, used for the window and the task
+// bar.
+func appIcon() []byte {
+	return appIconPNG
 }

@@ -1,4 +1,4 @@
-# 2fa-desktop
+# 2FA验证器
 
 <div align="center">
 
@@ -71,6 +71,9 @@ npm run build          # 类型检查 + 构建
 
 # 完整开发（自动生成绑定、热更新）
 wails3 task dev
+
+# 打 Windows 包（生成图标 → 注入资源 → 构建前端 → 编译）
+bash build/build.sh
 ```
 
 需要 Go 1.27+、Node 20+。

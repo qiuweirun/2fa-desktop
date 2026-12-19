@@ -55,8 +55,18 @@ const urgent = computed(() => props.entry.remain <= 5);
     <div v-else class="unsupported">HOTP</div>
 
     <div class="actions">
-      <button class="icon" title="Edit" @click="emit('edit', entry)">✎</button>
-      <button class="icon danger" title="Delete" @click="emit('remove', entry)">🗑</button>
+      <button
+        class="icon"
+        title="Edit"
+        aria-label="Edit"
+        @click="emit('edit', entry)"
+      >✎</button>
+      <button
+        class="icon danger"
+        title="Delete"
+        aria-label="Delete"
+        @click="emit('remove', entry)"
+      >🗑</button>
     </div>
   </li>
 </template>

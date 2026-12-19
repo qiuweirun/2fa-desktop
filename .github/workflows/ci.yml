@@ -102,6 +102,18 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           GOOS=windows CGO_ENABLED=0 "$(go env GOPATH)/bin/govulncheck" ./...
 
+      - name: Put the icon into the executable
+        # The Windows resource file carries the icon, so the program shows
+        # it in the task bar and in the file manager. The build puts it in
+        # the root of the module, where the linker picks it up.
+        working-directory: build
+        run: >-
+          wails3 generate syso -arch amd64
+          -icon windows/icon.ico
+          -manifest windows/wails.exe.manifest
+          -info windows/info.json
+          -out ../wails_windows_amd64.syso
+
       - name: Build the Windows binary
         env:
           GOOS: windows
@@ -111,6 +123,10 @@ jobs:
           go build -tags production -trimpath
           -ldflags="-w -s -H windowsgui"
           -o bin/2fa-desktop.exe .
+
+      - name: Remove the generated resource file
+        if: always()
+        run: rm -f wails_windows_amd64.syso
 
   frontend:
     name: Frontend

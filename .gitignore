@@ -4,6 +4,9 @@ bin
 frontend/dist
 frontend/node_modules
 
+# The generated Windows resource file, it is built from build/windows.
+*.syso
+
 # Local vaults and backups: these hold secrets, never commit them.
 *.db
 *.db-journal

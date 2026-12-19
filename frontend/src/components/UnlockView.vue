@@ -50,7 +50,7 @@ async function useToken() {
       </svg>
     </div>
 
-    <h1>2fa-desktop</h1>
+    <h1>2FA验证器</h1>
     <p class="hint">
       {{
         mode === "password"
