@@ -35,6 +35,10 @@
 | 17 | `PrintWindow` 截出的 WebView2 窗口内容偏移/裁切 | WebView2 是合成层，`PrintWindow` 拿不到真实布局 | 改用全屏 `CopyFromScreen` 对比 |
 | 18 | GitHub API 返回 403 / `rate limit` | 匿名调用配额用尽 | 用本机 git 凭据里的 token 调 API |
 | 19 | Actions 页面看不到具体报错 | 页面是客户端渲染，WebFetch 只能拿到步骤名 | 调 `actions/jobs/<id>/logs` 拿原始日志 |
+| 20 | 任务栏还是通用占位图标 | `w32.SetWindowIcon` 只发 `ICON_SMALL`，大图标没人发 | 自己发 `WM_SETICON` + `ICON_BIG`，见 5.4 |
+| 21 | 深色主题下托盘图标看不见 | 通知区域背景是深的，深色图标糊在里面 | `tray.SetDarkModeIcon()` 另给一张浅色的 |
+| 22 | 点 X 偶发地把应用整个关掉 | `OnWindowEvent` 的监听器与框架内部的关闭监听器并发跑，`Cancel` 常常来不及 | 改用 `RegisterHook`，见 5.7 |
+| 23 | 进程占着一百多 MB，Go 堆却只有 1 MiB | Argon2id 的 64 MiB 用完没还给操作系统 | 派生后 `debug.FreeOSMemory()`，见 5.8 |
 
 ---
 
@@ -346,32 +350,47 @@ if err == nil {
 | 位置 | 由谁决定 | 做法 |
 |---|---|---|
 | 资源管理器 / 快捷方式 | **exe 资源** | `wails3 generate syso` 把 ico 编译成资源（`RT_GROUP_ICON` id 3） |
-| 任务栏 / Alt+Tab | **窗口图标** | `WM_SETICON` + 窗口类图标 `GCLP_HICON` |
+| 任务栏 / Alt+Tab | **窗口图标** | `WM_SETICON`（`ICON_BIG` + `ICON_SMALL`）+ 窗口类图标 `GCLP_HICON` |
+| 通知区域（托盘） | **托盘图标** | `tray.SetIcon()`，另给深色主题配 `SetDarkModeIcon()` |
 | 标题栏左侧 16×16 | Windows 11 **不显示**（见 5.5） | 无解，除非自己画标题栏 |
 
-图标源文件是 `build/appicon.png`，由 `build/make_icon.py` 用超采样绘制（无 PIL 依赖），
-`build/build.sh` 把「画图 → 生成 ico → 注入资源 → 构建前端 → 编译」串成一步。
+两套图标素材，都是美术图，不是构建时画出来的：
 
-### 5.4 Wails v3.1.0 的图标函数产出的是空白图标
+| 文件 | 用在哪 | 规格 |
+|---|---|---|
+| `build/appicon.png` | 窗口、任务栏、资源管理器 | 1024×1024，`wails3 generate icons` 自己缩放出 16/32/48/64/128/256 六档 |
+| `trayicon.png` | 通知区域 | 32×32，深色主题的浅色变体在运行时由 `trayDarkIcon()` 从它派生 |
 
-`pkg/w32` 的 `CreateSmallHIconFromImage` / `CreateLargeHIconFromImage` **传 PNG 或 ICO 都会得到空白图标**：
+`build/build.sh` 把「生成 ico → 注入资源 → 构建前端 → 编译」串成一步。
+**构建过程不碰这两张图**，换图标就是换文件，然后重新构建。
 
-- **PNG 路径**：`iconResourceData` 直接把 PNG 字节返回，但 `CreateIconFromResourceEx` 要的是**完整的 ICO 文件**（ICONDIR + 目录项 + 图像数据），裸 PNG 不合法。
-- **ICO 路径**：`selectICOImage` 返回的是**单个图像条目**（缺 ICONDIR 头），同样不是合法 ICO。
+### 5.4 Wails 的 `Options.Icon` 在 Windows 上是空操作
 
-而且 `application_windows.go` 里的 `windowsApp.setIcon` 是**空实现**（`_ []byte`），
-所以 `application.Options.Icon` 在 Windows 上**完全无效** —— 正因为无人走这条路径，这个 bug 才一直没被发现。
+`application_windows.go` 里的 `windowsApp.setIcon` 是**空实现**（`_ []byte`），
+所以 `application.Options.Icon` 在 Windows 上**完全无效** —— 窗口图标必须自己设。
 
-> 验证方法：把生成的句柄存回 PNG 看内容。
-> `w32.SaveHIconAsPNG(hIcon, path)` 存出来只有 79 字节（空图），一眼就能看出。
+> 但要注意：`pkg/w32` 的 `CreateSmallHIconFromImage` / `CreateLargeHIconFromImage`
+> **传 PNG 或 ICO 都能得到正常图标**（Windows 11 实测，句柄非空且像素有内容）。
+> 早先记的"必定空白"是误判：`w32.SaveHIconAsPNG` 存出 79 字节只说明存的是
+> 16×16 的小图，不能据此断定是空白图。**要验证像素内容，不能只看文件大小。**
 
-**可行的做法**：把图标放进 exe 资源，运行时按资源 ID 加载：
+窗口图标仍然从 **exe 资源**里取，因为资源里的图标组带着全部尺寸，
+Windows 会按标题栏、任务栏、文件管理器各自要的尺寸挑最合适的一档；
+单张 PNG 只有一个尺寸，放大就是糊的。
 
 ```go
 icon := w32.LoadIconWithResourceID(w32.GetModuleHandle(""), iconResourceID)
-w32.SetWindowIcon(hwnd, icon)
+w32.SendMessage(hwnd, w32.WM_SETICON, w32.ICON_BIG, uintptr(icon))
+w32.SendMessage(hwnd, w32.WM_SETICON, w32.ICON_SMALL, uintptr(icon))
 w32.SetApplicationIcon(uintptr(hwnd), icon)   // 窗口类图标
 ```
+
+> `w32.SetWindowIcon` **只发 `ICON_SMALL`**，任务栏要的大图标得自己发
+> `WM_SETICON` + `ICON_BIG`，否则任务栏仍是通用占位图标。
+>
+> 资源里的图标是共享句柄（`LR_SHARED`），**不能** `DestroyIcon`。
+> 用 PNG 现造的图标是自己持有的，可以销毁。
+
 
 ### 5.5 Windows 11 标题栏不显示未打包应用的图标
 
@@ -402,6 +421,81 @@ w32.SetApplicationIcon(uintptr(hwnd), icon)   // 窗口类图标
 $h = [W]::SendMessage($hwnd, 0x007F, [IntPtr]1, [IntPtr]::Zero)  # ICON_BIG
 [System.Drawing.Icon]::FromHandle($h).ToBitmap().Save("icon.png")
 ```
+
+### 5.7 关窗要"隐藏到托盘"必须用 Hook，监听器是竞态
+
+Wails v3 的事件有**两种**注册方式，语义完全不同：
+
+| 方式 | 执行时机 | 能否阻止默认行为 |
+|---|---|---|
+| `OnWindowEvent`（监听器） | 与框架自己的监听器**并发**执行 | **不能可靠阻止** |
+| `RegisterHook`（钩子） | 在所有监听器**之前**执行 | 钩子里 `Cancel()` 就能拦下 |
+
+框架在 `NewWindow` 里就给自己注册了一个 `Common.WindowClosing` 监听器，
+它会真正关闭窗口；我们的监听器是后注册的，**谁先跑完看调度**。
+
+实测（Windows，点 10 次标题栏的 X）：
+
+| 写法 | 隐藏到托盘 | 窗口被销毁（应用退出） |
+|---|---|---|
+| `OnWindowEvent` + `e.Cancel()` | 3 次 | **7 次** |
+| `RegisterHook` + `e.Cancel()` | **10 次** | 0 次 |
+
+`HandleWindowEvent` 的源码说明了为什么：
+
+```go
+for _, listener := range tempListeners {
+    go func() {                        // ← 每个监听器各起一个 goroutine
+        if thisEvent.IsCancelled() { return }
+        listener.callback(thisEvent)
+    }()
+}
+```
+
+监听器之间**并行**，而钩子是**串行在前**的。所以：
+
+```go
+// ❌ 时好时坏
+window.OnWindowEvent(events.Common.WindowClosing, func(e *application.WindowEvent) {
+    e.Cancel()
+    window.Hide()
+})
+
+// ✅ 确定生效
+window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+    e.Cancel()
+    window.Hide()
+})
+```
+
+> **验证办法**：写一个外部程序发 `WM_CLOSE`，然后看窗口还在不在、
+> 可见性是不是 false。连点 10 次统计结果 —— 单次成功说明不了问题，
+> 这正是当初漏掉这个 bug 的原因。
+
+### 5.8 Argon2id 的 64 MiB 要还给操作系统
+
+`internal/core` 用 Argon2id（`m=64MiB t=3 p=4`，OWASP 推荐值）派生密钥。
+这 64 MiB 是**故意的**，不能调小；但 Go 运行时用完不会还给操作系统，
+于是一个只用了 1.6 MiB 堆的程序，进程工作集里长期背着 64 MiB。
+
+实测（解锁后的主进程工作集）：
+
+| | 主进程 | WebView2 子进程 | 合计 |
+|---|---|---|---|
+| 不释放 | 112 MB | 120 MB | 232 MB |
+| `debug.FreeOSMemory()` 之后 | **47.8 MB** | 120 MB | **168 MB** |
+
+省下 64 MiB，体验没有任何损失（只在解锁时多花几毫秒做一次回收）。
+
+> **判别方法**：`runtime.MemStats` 里 `HeapAlloc` 和 `Sys` 一起看。
+> `HeapAlloc` 掉回 1 MiB 但 `Sys` 还停在 80 MiB，就是"回收了但没还给系统"。
+> 只看任务管理器的工作集会误以为是 WebView2 的锅。
+
+### 5.9 窗口在托盘里时不要发事件
+
+`Event.Emit` 走的 mailbox 队列是**无界**的（`internal/mailbox` 里的注释写得很清楚）。
+窗口不在屏幕上时，web view 回答得慢，事件就只会往外堆。
+所以 tick 要先看一眼窗口可见性，窗口重新显示时再补发一次。
 
 ---
 

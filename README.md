@@ -78,6 +78,26 @@ bash build/build.sh
 
 需要 Go 1.27+、Node 20+。
 
+## 图标 / Icons
+
+两张素材图，换图标就是换文件，然后重新构建（构建过程不会改动它们）：
+
+| 文件 | 用在哪 | 规格 |
+|---|---|---|
+| `build/appicon.png` | 窗口、任务栏、资源管理器、开始菜单 | 1024×1024 PNG。构建时由 `wails3 generate icons` 缩放出 16/32/48/64/128/256 六档，写进 exe 资源 |
+| `trayicon.png` | 通知区域（最小化到托盘后的图标） | 32×32 PNG，透明背景。深色主题用的浅色变体在运行时由 `trayDarkIcon()` 从它派生 |
+
+替换应用图标的步骤：
+
+```bash
+cp 新图标.png build/appicon.png
+bash build/build.sh
+```
+
+> 标题栏左侧那个 16×16 的图标，Windows 11 对**未安装**的应用不画。
+> 要看到它，得用 `task windows:package` 打成安装包装上，
+> 让系统注册开始菜单项。详见 [docs/ENGINEERING-NOTES.md](./docs/ENGINEERING-NOTES.md) 5.5。
+
 ## 项目结构 / Layout
 
 ```
