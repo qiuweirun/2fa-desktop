@@ -18,16 +18,9 @@ import (
 // icon from the executable.
 const appUserModelID = "com.qiuweirun.2fa-desktop"
 
-const (
-	// The icon group in the executable. The Wails build puts it at id 3.
-	iconResourceID = 3
-	// The resource type of an icon group.
-	resourceGroupIcon = 14
-	// The size of the icon in the title bar.
-	iconSmallSize = 16
-	// The size of the icon in the task bar.
-	iconLargeSize = 32
-)
+// The icon group in the executable. The Wails build puts it at id 3, and
+// the individual images of the group at the ids 1 and up.
+const iconResourceID = 3
 
 const (
 	swpNoMove       = 0x0002
@@ -39,9 +32,6 @@ const (
 	redrawFrame      = 0x0400
 	redrawInvalidate = 0x0001
 	redrawErase      = 0x0004
-
-	// The message that arrives when a window is created.
-	wmCreate = 0x0001
 )
 
 var shell32 = syscall.NewLazyDLL("shell32.dll")
@@ -64,11 +54,9 @@ func setAppUserModelID(id string) {
 
 // applyWindowIcon puts the application icon on the main window.
 //
-// Wails only assigns the large icon to the window, and the Windows title
-// bar draws the small one, so without this the title bar keeps the
-// generic placeholder. The framework does not expose the window handle,
-// so it is looked up by title and the lookup repeats until the window
-// exists.
+// Wails does not set the icon of the window on Windows, and the framework
+// does not expose the window handle, so it is looked up by title and the
+// lookup repeats until the window exists.
 func applyWindowIcon(title string, png []byte) {
 	go func() {
 		deadline := time.Now().Add(10 * time.Second)
@@ -84,31 +72,31 @@ func applyWindowIcon(title string, png []byte) {
 	}()
 }
 
-// applyIconToWindow puts the icon from the executable on the window.
+// setWindowIcon puts the application icon on the window.
 //
 // The icon is loaded from the resources of the program, where the build
-// puts it. The image helpers of the framework cannot be used for this:
-// they build an incomplete icon file and end up with a blank one.
-func applyIconToWindow(hwnd uintptr) {
-	icon := w32.LoadIconWithResourceID(w32.GetModuleHandle(""), iconResourceID)
+// puts it, because the group there holds every size the shell asks for.
+// The framework can also build an icon from the image, but that one holds
+// a single size, so the shell has to scale it wherever it is drawn.
+//
+// The image is only used when the program carries no icon resource, which
+// is the case in the development build.
+func setWindowIcon(hwnd w32.HWND, png []byte) {
+	icon := iconFromResource()
 	if icon == 0 {
-		return
+		icon = iconFromImage(png)
+		if icon == 0 {
+			return
+		}
 	}
 
-	// The same handle serves both sizes. The title bar draws the small
-	// icon and the task bar the large one, and Windows scales the icon
-	// down for the title bar on its own.
-	w32.SetWindowIcon(w32.HWND(hwnd), icon)
+	// The title bar draws the small icon and the task bar the large one.
+	// The framework only sends the small one, so the large one is sent
+	// here as well: without it the task bar keeps a generic placeholder.
+	w32.SendMessage(hwnd, w32.WM_SETICON, w32.ICON_BIG, uintptr(icon))
+	w32.SendMessage(hwnd, w32.WM_SETICON, w32.ICON_SMALL, uintptr(icon))
+	w32.SetWindowIcon(hwnd, icon)
 	w32.SetApplicationIcon(hwnd, icon)
-}
-
-// setWindowIcon puts the icon from the executable on the window.
-//
-// The icon is loaded from the resources of the program, where the build
-// puts it. The image helpers of the framework cannot be used for this:
-// they build an incomplete icon file and end up with a blank one.
-func setWindowIcon(hwnd w32.HWND, png []byte) {
-	applyIconToWindow(uintptr(hwnd))
 
 	// The frame is only drawn again when the window is told to do so, and
 	// the title bar is part of it.
@@ -116,4 +104,28 @@ func setWindowIcon(hwnd w32.HWND, png []byte) {
 		swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate|swpFrameChanged)
 	w32.RedrawWindow(hwnd, nil, 0, redrawFrame|redrawInvalidate|redrawErase)
 	w32.InvalidateRect(hwnd, nil, true)
+}
+
+// iconFromResource loads the icon group from the resources of the program.
+//
+// It returns zero when the program carries no icon at all, which happens
+// when it is built without the resource file.
+func iconFromResource() w32.HICON {
+	return w32.LoadIconWithResourceID(w32.GetModuleHandle(""), iconResourceID)
+}
+
+// iconFromImage makes an icon from the image of the application.
+//
+// The image holds a single size, so the shell scales it as it sees fit.
+// It is the fallback for the builds that carry no icon resource.
+func iconFromImage(png []byte) w32.HICON {
+	if len(png) == 0 {
+		return 0
+	}
+	icon, err := w32.CreateLargeHIconFromImage(png)
+	if err != nil {
+		log.Printf("the window icon was not built from the image: %v", err)
+		return 0
+	}
+	return icon
 }

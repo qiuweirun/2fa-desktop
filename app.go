@@ -133,6 +133,12 @@ func (c *appClipboard) Text() (string, bool) {
 func (c *appContext) setupTray() {
 	tray := c.app.SystemTray.New()
 	tray.SetIcon(trayIcon())
+	// The dark theme needs a light icon on the dark notification area.
+	// It goes after the light one, because setting the light one again
+	// would take the dark one with it.
+	if dark := trayDarkIcon(); dark != nil {
+		tray.SetDarkModeIcon(dark)
+	}
 	tray.SetTooltip(windowTitle)
 
 	menu := application.NewMenu()

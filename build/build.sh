@@ -10,11 +10,22 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-echo "==> drawing the icon"
-python build/make_icon.py
+# The icons are artwork, not something the build draws:
+#
+#   build/appicon.png  the application icon, shown in the title bar, on the
+#                      task bar and in the file manager. It is also the
+#                      source for the Windows icon file below.
+#   trayicon.png       the icon of the notification area, embedded by the
+#                      program itself.
+#
+# To use a new icon, replace the image file and build again. Nothing here
+# overwrites them.
 
 echo "==> writing the Windows icon file"
-(cd build && wails3 generate icons -input appicon.png -windowsfilename windows/icon.ico)
+# The mac icon is skipped: it needs a macOS host to be built, and the
+# failure of the default path would stop the build on Windows.
+(cd build && wails3 generate icons -input appicon.png \
+  -windowsfilename windows/icon.ico -macfilename "")
 
 echo "==> putting the icon into the executable"
 (cd build && wails3 generate syso -arch amd64 \
