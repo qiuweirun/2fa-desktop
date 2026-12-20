@@ -8,9 +8,9 @@
 			"FileVersion": "0.1.0",
 			"ProductVersion": "0.1.0",
 			"CompanyName": "2fa-desktop",
-			"FileDescription": "2FA验证器 - 本地双因素认证客户端",
+			"FileDescription": "2FA Desktop - 本地双因素认证客户端",
 			"LegalCopyright": "© 2026, 2fa-desktop",
-			"ProductName": "2FA验证器",
+			"ProductName": "2FA Desktop",
 			"Comments": "A local-first desktop two-factor authentication app"
 		}
 	}

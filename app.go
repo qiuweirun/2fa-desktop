@@ -20,7 +20,7 @@ const (
 
 // windowTitle is what the user sees in the title bar, on the task bar and
 // in the notification area.
-const windowTitle = "2FA验证器"
+const windowTitle = "2FA Desktop"
 
 // appContext holds the pieces the application wires together.
 type appContext struct {
