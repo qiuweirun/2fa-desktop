@@ -98,11 +98,20 @@ func setup() *appContext {
 
 	// Closing the window hides it to the tray; quitting happens from the
 	// tray menu.
-	ctx.mainWindow.OnWindowEvent(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if !ctx.quitting {
-			e.Cancel()
-			ctx.mainWindow.Hide()
+	//
+	// This has to be a hook and not a listener. The listeners of an
+	// event run side by side, and the framework registers its own
+	// listener for this event, which closes the window for real. It is
+	// registered first, so it often wins the race and the cancellation
+	// comes too late: measured on Windows, seven clicks out of ten closed
+	// the window instead of hiding it. A hook runs before the listeners,
+	// and a cancelled event reaches none of them.
+	ctx.mainWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if ctx.quitting {
+			return
 		}
+		e.Cancel()
+		ctx.mainWindow.Hide()
 	})
 
 	ctx.setupTray()
@@ -185,6 +194,13 @@ func (c *appContext) startTicker() {
 		defer ticker.Stop()
 		for range ticker.C {
 			if !c.vault.Unlocked() {
+				continue
+			}
+			// Nothing is drawn while the window sits in the tray, so the
+			// event is not sent. The queue of pending events is not
+			// bounded, and a window that is not on the screen makes the
+			// web view slow to answer.
+			if !c.mainWindow.IsVisible() {
 				continue
 			}
 			c.app.Event.Emit(eventTick)

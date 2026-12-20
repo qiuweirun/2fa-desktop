@@ -29,6 +29,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strings"
 
 	"golang.org/x/crypto/argon2"
@@ -46,6 +47,18 @@ const (
 	argonKeyLen uint32 = 64
 	verifierLen        = argonKeyLen / 2
 )
+
+// releaseKDFMemory gives the memory of the key derivation back to the
+// operating system.
+//
+// Argon2id needs 64 MiB of memory to be expensive to attack, and the Go
+// runtime holds on to that memory for later use instead of returning it.
+// The process would then sit on 64 MiB more than it needs for the rest of
+// its life, for the sake of one moment. Releasing it costs a collection
+// and a few milliseconds, and it happens when the vault is opened.
+func releaseKDFMemory() {
+	debug.FreeOSMemory()
+}
 
 const (
 	// labelKEK derives the key-encryption key from the Argon2id seed.
@@ -93,6 +106,7 @@ func DeriveCredential(password string) (verifier string, kek []byte, err error) 
 		return "", nil, err
 	}
 	master := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	releaseKDFMemory()
 	verifier = encodeVerifier(salt, master[:verifierLen])
 	kek, err = hkdf.Key(sha256.New, master[verifierLen:], nil, labelKEK, 32)
 	if err != nil {
@@ -109,6 +123,7 @@ func VerifyPassword(password, verifier string) (bool, error) {
 		return false, err
 	}
 	master := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	releaseKDFMemory()
 	return hmac.Equal(master[:verifierLen], stored), nil
 }
 
@@ -121,6 +136,7 @@ func UnlockCredential(password, verifier string) (bool, []byte, error) {
 		return false, nil, err
 	}
 	master := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	releaseKDFMemory()
 	if !hmac.Equal(master[:verifierLen], stored) {
 		return false, nil, nil
 	}
