@@ -8,6 +8,7 @@ import AddDialog from "./components/AddDialog.vue";
 import ConfirmDialog from "./components/ConfirmDialog.vue";
 import EditDialog from "./components/EditDialog.vue";
 import EntryList from "./components/EntryList.vue";
+import ExportDialog from "./components/ExportDialog.vue";
 import SetupView from "./components/SetupView.vue";
 import UnlockView from "./components/UnlockView.vue";
 
@@ -19,6 +20,7 @@ const query = ref("");
 const notice = ref("");
 const showAdd = ref(false);
 const showEdit = ref(false);
+const showExport = ref(false);
 const editing = ref<Account | null>(null);
 const pendingDelete = ref<Account | null>(null);
 const deleting = ref(false);
@@ -63,6 +65,11 @@ async function copy(id: number) {
 function openEdit(entry: Account) {
   editing.value = entry;
   showEdit.value = true;
+}
+
+function onExported(path: string) {
+  showExport.value = false;
+  flash(`Backup exported to ${path}`);
 }
 
 function cancelDelete() {
@@ -150,6 +157,12 @@ onUnmounted(() => {
       <button class="primary" @click="showAdd = true">Add</button>
       <button
         class="icon"
+        title="Export the vault as a backup"
+        aria-label="Export the vault as a backup"
+        @click="showExport = true"
+      >⬇</button>
+      <button
+        class="icon"
         title="Lock the vault"
         aria-label="Lock the vault"
         @click="lock"
@@ -185,6 +198,12 @@ onUnmounted(() => {
     </div>
 
     <AddDialog v-if="showAdd" @close="showAdd = false" @added="refresh(); showAdd = false" />
+
+    <ExportDialog
+      v-if="showExport"
+      @close="showExport = false"
+      @exported="onExported"
+    />
 
     <EditDialog
       v-if="showEdit && editing"
