@@ -4,11 +4,13 @@
 import * as BackupService from "./backupservice.js";
 import * as CodeService from "./codeservice.js";
 import * as EntryService from "./entryservice.js";
+import * as ExportService from "./exportservice.js";
 import * as VaultService from "./vaultservice.js";
 export {
     BackupService,
     CodeService,
     EntryService,
+    ExportService,
     VaultService
 };
 

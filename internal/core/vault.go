@@ -117,6 +117,28 @@ func (v *Vault) Unlock(password string) error {
 	return v.StartSession()
 }
 
+// VerifyMasterPassword checks the master password of the vault.
+//
+// The vault is usually already unlocked when this is called, so the
+// password is checked against the stored verifier instead of unlocking
+// anything. The check runs the same key derivation as the unlock, so it
+// is slow to attack, and that is the point: it is the second lock in
+// front of the secrets, and it is asked for before they leave the
+// program in a readable form.
+func (v *Vault) VerifyMasterPassword(password string) error {
+	if !v.store.Initialized() {
+		return errors.New("core: the vault is not initialized")
+	}
+	ok, err := VerifyPassword(password, v.store.Verifier())
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrInvalidPassword
+	}
+	return nil
+}
+
 // UnlockWithToken unlocks the store using a token previously cached in the
 // system keyring, bypassing the password.
 //

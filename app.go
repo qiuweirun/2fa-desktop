@@ -29,6 +29,7 @@ type appContext struct {
 	entries    *service.EntryService
 	vaultSvc   *service.VaultService
 	codeSvc    *service.CodeService
+	exports    *service.ExportService
 	mainWindow *application.WebviewWindow
 	tray       *application.SystemTray
 	// quitting tells the window close handler that the application is
@@ -56,6 +57,7 @@ func setup() *appContext {
 	})
 	ctx.vaultSvc = service.NewVaultService(ctx.vault)
 	ctx.entries = service.NewEntryService(ctx.vault)
+	ctx.exports = service.NewExportService(ctx.vault)
 
 	ctx.app = application.New(application.Options{
 		Name:        "2fa-desktop",
@@ -71,6 +73,7 @@ func setup() *appContext {
 			application.NewService(ctx.vaultSvc),
 			application.NewService(ctx.entries),
 			application.NewService(service.NewBackupService(ctx.vault)),
+			application.NewService(ctx.exports),
 			application.NewService(ctx),
 		},
 		SingleInstance: &application.SingleInstanceOptions{

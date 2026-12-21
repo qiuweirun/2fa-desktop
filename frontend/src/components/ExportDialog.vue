@@ -1,35 +1,55 @@
 <script setup lang="ts">
-// The dialog for exporting the vault as an encrypted backup.
+// The dialog for exporting the vault.
 //
-// The file holds the secrets of every account, so it is encrypted with a
-// passphrase of the user. The passphrase is not the master password: a
-// backup has to be restorable on a machine that never saw the vault.
+// The accounts can be written in the formats other authenticators read,
+// so they can be moved to another program or read with a phone camera.
+// Those files hold the secrets in clear text, so the master password is
+// asked for before anything is written. The encrypted backup is the
+// exception: it has a passphrase of its own and stays readable for
+// nobody else.
 import { ref } from "vue";
 import { Dialogs } from "@wailsio/runtime";
 
-import { backup } from "../api";
+import { backup, exports } from "../api";
 
 const emit = defineEmits<{
   (e: "close"): void;
   (e: "exported", path: string): void;
 }>();
 
-// The shortest passphrase the backup accepts.
+type Format = "uri" | "qr" | "backup";
+
 const MIN_LENGTH = 8;
 
-const passphrase = ref("");
-const repeat = ref("");
+const format = ref<Format>("uri");
+const secret = ref("");
 const error = ref("");
 const busy = ref(false);
 
-// The name the file dialog starts with, so the file is not called
-// "backup" but carries the day it was made.
-function suggestedName(): string {
+// The backup has a passphrase of its own, the other two formats are
+// opened with the master password of the vault.
+const isBackup = () => format.value === "backup";
+
+const label = () => (isBackup() ? "Backup passphrase" : "Master password");
+
+const hint = () =>
+  isBackup()
+    ? "The passphrase encrypts the backup file. It is not the master password, and without it the file cannot be read."
+    : "The accounts leave the program in clear text, so the master password is asked for again. It is checked before anything is written.";
+
+const fileName = () => {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
   const day = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
-  return `2fa-desktop-${day}.2fabak`;
-}
+  switch (format.value) {
+    case "uri":
+      return `2fa-desktop-${day}.txt`;
+    case "qr":
+      return `2fa-desktop-${day}-qr.zip`;
+    default:
+      return `2fa-desktop-${day}.2fabak`;
+  }
+};
 
 // The file dialog reports a cancelled dialog as an error, so the
 // cancellation is recognised by its text and is not shown as a failure.
@@ -41,25 +61,37 @@ async function run() {
   if (busy.value) return;
   error.value = "";
 
-  const value = passphrase.value;
-  if (value.length < MIN_LENGTH) {
-    error.value = `The passphrase needs at least ${MIN_LENGTH} characters.`;
+  const value = secret.value;
+  if (!value) {
+    error.value = isBackup()
+      ? "The passphrase is needed."
+      : "The master password is needed.";
     return;
   }
-  if (value !== repeat.value) {
-    error.value = "The two passphrases are not the same.";
+  if (isBackup() && value.length < MIN_LENGTH) {
+    error.value = `The passphrase needs at least ${MIN_LENGTH} characters.`;
     return;
   }
 
   busy.value = true;
   try {
     const path = await Dialogs.SaveFile({
-      Title: "Export the backup",
-      Filename: suggestedName(),
+      Title: "Export the accounts",
+      Filename: fileName(),
       Filters: [
         {
-          DisplayName: "2FA Desktop backup (*.2fabak)",
-          Pattern: "*.2fabak",
+          DisplayName:
+            format.value === "uri"
+              ? "Text file (*.txt)"
+              : format.value === "qr"
+                ? "Zip archive (*.zip)"
+                : "2FA Desktop backup (*.2fabak)",
+          Pattern:
+            format.value === "uri"
+              ? "*.txt"
+              : format.value === "qr"
+                ? "*.zip"
+                : "*.2fabak",
         },
       ],
       ButtonText: "Export",
@@ -68,7 +100,18 @@ async function run() {
       // The file dialog was closed without a choice.
       return;
     }
-    await backup.exportTo(path, value);
+
+    switch (format.value) {
+      case "uri":
+        await exports.uriTo(path, value);
+        break;
+      case "qr":
+        await exports.qrTo(path, value);
+        break;
+      default:
+        await backup.exportTo(path, value);
+        break;
+    }
     emit("exported", path);
   } catch (e) {
     if (isCancelled(e)) {
@@ -90,40 +133,47 @@ async function run() {
       </header>
 
       <div class="body">
-        <p>
-          The backup holds every account in plain text, so it is encrypted
-          with the passphrase below. It is not the master password, and
-          without it the file cannot be read.
-        </p>
+        <label class="choice">
+          <input v-model="format" type="radio" value="uri" />
+          <span>
+            <strong>Standard text</strong>
+            <small>One <code>otpauth://</code> URI per line. Other authenticators read it.</small>
+          </span>
+        </label>
 
-        <label for="passphrase">Passphrase</label>
-        <input
-          id="passphrase"
-          v-model="passphrase"
-          type="password"
-          autocomplete="new-password"
-          :placeholder="`At least ${MIN_LENGTH} characters`"
-        />
+        <label class="choice">
+          <input v-model="format" type="radio" value="qr" />
+          <span>
+            <strong>QR codes</strong>
+            <small>One picture per account, gathered in a zip file. A phone camera reads it.</small>
+          </span>
+        </label>
 
-        <label for="repeat">Repeat the passphrase</label>
+        <label class="choice">
+          <input v-model="format" type="radio" value="backup" />
+          <span>
+            <strong>Encrypted backup</strong>
+            <small>A <code>.2fabak</code> file for this program alone. It can be restored here.</small>
+          </span>
+        </label>
+
+        <label for="secret">{{ label() }}</label>
         <input
-          id="repeat"
-          v-model="repeat"
+          id="secret"
+          v-model="secret"
           type="password"
-          autocomplete="new-password"
+          autocomplete="current-password"
+          :placeholder="isBackup() ? `At least ${MIN_LENGTH} characters` : ''"
           @keyup.enter="run"
         />
+        <p class="hint">{{ hint() }}</p>
       </div>
 
       <p v-if="error" class="error" role="alert">{{ error }}</p>
 
       <footer>
         <button @click="emit('close')">Cancel</button>
-        <button
-          class="primary"
-          :disabled="busy || !passphrase || !repeat"
-          @click="run"
-        >
+        <button class="primary" :disabled="busy || !secret" @click="run">
           {{ busy ? "Exporting…" : "Export" }}
         </button>
       </footer>
@@ -173,19 +223,55 @@ h2 {
   gap: 8px;
 }
 
-.body p {
-  margin: 0 0 4px;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-label {
+.body > label:not(.choice) {
   font-size: 12px;
   color: var(--text-muted);
 }
 
-input {
+.choice {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.choice:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.choice span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.choice strong {
   font-size: 13px;
+  font-weight: 500;
+}
+
+.choice small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+input[type="password"] {
+  font-size: 13px;
+}
+
+.hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-faint);
 }
 
 .error {

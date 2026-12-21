@@ -8,6 +8,7 @@ import {
   BackupService,
   CodeService,
   EntryService,
+  ExportService,
   VaultService,
   type Entry,
   type Status,
@@ -84,4 +85,13 @@ export const backup = {
     BackupService.Export(path, passphrase),
   importFrom: (path: string, passphrase: string) =>
     BackupService.Import(path, passphrase),
+};
+
+// The exports of the accounts themselves. They hold the secrets in clear
+// text, so the backend asks for the master password before it writes.
+export const exports = {
+  uriTo: (path: string, password: string) =>
+    ExportService.ExportURI(path, password),
+  qrTo: (path: string, password: string) =>
+    ExportService.ExportQR(path, password),
 };
