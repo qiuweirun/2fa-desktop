@@ -237,12 +237,18 @@ h2 {
 
 .choice {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   align-items: flex-start;
-  padding: 8px 10px;
+  padding: 9px 11px;
   border: 1px solid var(--border);
   border-radius: 10px;
   cursor: pointer;
+  user-select: none;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.choice:hover {
+  border-color: var(--border-strong);
 }
 
 .choice:has(input:checked) {
@@ -250,10 +256,21 @@ h2 {
   background: var(--accent-soft);
 }
 
+/* The circle belongs next to the text it belongs to. */
+.choice input[type="radio"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 .choice span {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
+  min-width: 0;
 }
 
 .choice strong {
@@ -263,6 +280,7 @@ h2 {
 
 .choice small {
   font-size: 11px;
+  line-height: 1.5;
   color: var(--text-muted);
 }
 

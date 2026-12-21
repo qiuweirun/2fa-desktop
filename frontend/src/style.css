@@ -74,7 +74,10 @@ button:disabled {
   cursor: not-allowed;
 }
 
-input,
+/* The text fields are stretched over the whole row. The other kinds of
+   input are left to the browser, or they end up as a wide box with a
+   little circle in the middle of it. */
+input:not([type="radio"]):not([type="checkbox"]),
 textarea {
   font: inherit;
   color: inherit;
@@ -84,6 +87,10 @@ textarea {
   padding: 8px 12px;
   width: 100%;
   outline: none;
+}
+
+input[type="file"] {
+  width: 100%;
 }
 
 input:focus,
