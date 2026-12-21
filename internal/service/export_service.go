@@ -19,9 +19,10 @@ import (
 // so the accounts can be moved to another program or read with a phone
 // camera.
 //
-// They hold the secrets in clear text, so the master password is asked
-// for before anything is written. The check happens here and not in the
-// interface, because the interface cannot be trusted to have asked.
+// They hold the secrets in clear text. The vault has to be unlocked, and
+// that is the whole condition: the master password is not asked for
+// again. The key of the vault is in the memory of the program anyway,
+// so a password on top of it would not stop anyone who can look there.
 type ExportService struct {
 	vault *core.Vault
 }
@@ -35,8 +36,8 @@ func NewExportService(vault *core.Vault) *ExportService {
 //
 // It is the format the batch import reads, so a round trip through a
 // text file keeps every account.
-func (s *ExportService) ExportURI(path, password string) error {
-	accounts, err := s.accounts(password)
+func (s *ExportService) ExportURI(path string) error {
+	accounts, err := s.accounts()
 	if err != nil {
 		return err
 	}
@@ -54,8 +55,8 @@ func (s *ExportService) ExportURI(path, password string) error {
 //
 // One file per account would ask the user for a place thirty times, so
 // the pictures are gathered in a single archive.
-func (s *ExportService) ExportQR(path, password string) error {
-	accounts, err := s.accounts(password)
+func (s *ExportService) ExportQR(path string) error {
+	accounts, err := s.accounts()
 	if err != nil {
 		return err
 	}
@@ -97,14 +98,13 @@ func writeQRAchive(path string, accounts []core.Account) (err error) {
 	return archive.Close()
 }
 
-// accounts checks the master password and returns every account with its
-// secret.
-func (s *ExportService) accounts(password string) ([]core.Account, error) {
+// accounts returns every account with its secret.
+//
+// The vault has to be unlocked. The secrets are not in the interface
+// anywhere else, so this is the one place they leave the program.
+func (s *ExportService) accounts() ([]core.Account, error) {
 	if !s.vault.Unlocked() {
 		return nil, errors.New("the vault is locked")
-	}
-	if err := s.vault.VerifyMasterPassword(password); err != nil {
-		return nil, err
 	}
 	return s.vault.Store().Accounts()
 }

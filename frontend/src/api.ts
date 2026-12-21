@@ -88,10 +88,8 @@ export const backup = {
 };
 
 // The exports of the accounts themselves. They hold the secrets in clear
-// text, so the backend asks for the master password before it writes.
+// text, so the vault has to be unlocked.
 export const exports = {
-  uriTo: (path: string, password: string) =>
-    ExportService.ExportURI(path, password),
-  qrTo: (path: string, password: string) =>
-    ExportService.ExportQR(path, password),
+  uriTo: (path: string) => ExportService.ExportURI(path),
+  qrTo: (path: string) => ExportService.ExportQR(path),
 };

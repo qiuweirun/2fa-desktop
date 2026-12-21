@@ -3,10 +3,12 @@
 //
 // The accounts can be written in the formats other authenticators read,
 // so they can be moved to another program or read with a phone camera.
-// Those files hold the secrets in clear text, so the master password is
-// asked for before anything is written. The encrypted backup is the
-// exception: it has a passphrase of its own and stays readable for
-// nobody else.
+// Those files hold the secrets in clear text. The vault has to be
+// unlocked for that, and nothing more is asked: the key of the vault is
+// in the memory of the program anyway.
+//
+// The encrypted backup is the exception. It has a passphrase of its own,
+// because it has to stay readable on a machine that never saw the vault.
 import { ref } from "vue";
 import { Dialogs } from "@wailsio/runtime";
 
@@ -22,20 +24,13 @@ type Format = "uri" | "qr" | "backup";
 const MIN_LENGTH = 8;
 
 const format = ref<Format>("uri");
-const secret = ref("");
+const passphrase = ref("");
 const error = ref("");
 const busy = ref(false);
 
 // The backup has a passphrase of its own, the other two formats are
-// opened with the master password of the vault.
+// written from the unlocked vault.
 const isBackup = () => format.value === "backup";
-
-const label = () => (isBackup() ? "Backup passphrase" : "Master password");
-
-const hint = () =>
-  isBackup()
-    ? "The passphrase encrypts the backup file. It is not the master password, and without it the file cannot be read."
-    : "The accounts leave the program in clear text, so the master password is asked for again. It is checked before anything is written.";
 
 const fileName = () => {
   const now = new Date();
@@ -51,6 +46,20 @@ const fileName = () => {
   }
 };
 
+const filterName = () =>
+  format.value === "uri"
+    ? "Text file (*.txt)"
+    : format.value === "qr"
+      ? "Zip archive (*.zip)"
+      : "2FA Desktop backup (*.2fabak)";
+
+const filterPattern = () =>
+  format.value === "uri"
+    ? "*.txt"
+    : format.value === "qr"
+      ? "*.zip"
+      : "*.2fabak";
+
 // The file dialog reports a cancelled dialog as an error, so the
 // cancellation is recognised by its text and is not shown as a failure.
 function isCancelled(e: unknown): boolean {
@@ -61,14 +70,7 @@ async function run() {
   if (busy.value) return;
   error.value = "";
 
-  const value = secret.value;
-  if (!value) {
-    error.value = isBackup()
-      ? "The passphrase is needed."
-      : "The master password is needed.";
-    return;
-  }
-  if (isBackup() && value.length < MIN_LENGTH) {
+  if (isBackup() && passphrase.value.length < MIN_LENGTH) {
     error.value = `The passphrase needs at least ${MIN_LENGTH} characters.`;
     return;
   }
@@ -80,18 +82,8 @@ async function run() {
       Filename: fileName(),
       Filters: [
         {
-          DisplayName:
-            format.value === "uri"
-              ? "Text file (*.txt)"
-              : format.value === "qr"
-                ? "Zip archive (*.zip)"
-                : "2FA Desktop backup (*.2fabak)",
-          Pattern:
-            format.value === "uri"
-              ? "*.txt"
-              : format.value === "qr"
-                ? "*.zip"
-                : "*.2fabak",
+          DisplayName: filterName(),
+          Pattern: filterPattern(),
         },
       ],
       ButtonText: "Export",
@@ -103,13 +95,13 @@ async function run() {
 
     switch (format.value) {
       case "uri":
-        await exports.uriTo(path, value);
+        await exports.uriTo(path);
         break;
       case "qr":
-        await exports.qrTo(path, value);
+        await exports.qrTo(path);
         break;
       default:
-        await backup.exportTo(path, value);
+        await backup.exportTo(path, passphrase.value);
         break;
     }
     emit("exported", path);
@@ -157,23 +149,38 @@ async function run() {
           </span>
         </label>
 
-        <label for="secret">{{ label() }}</label>
-        <input
-          id="secret"
-          v-model="secret"
-          type="password"
-          autocomplete="current-password"
-          :placeholder="isBackup() ? `At least ${MIN_LENGTH} characters` : ''"
-          @keyup.enter="run"
-        />
-        <p class="hint">{{ hint() }}</p>
+        <template v-if="isBackup()">
+          <label for="passphrase">Backup passphrase</label>
+          <input
+            id="passphrase"
+            v-model="passphrase"
+            type="password"
+            autocomplete="new-password"
+            :placeholder="`At least ${MIN_LENGTH} characters`"
+            @keyup.enter="run"
+          />
+          <p class="hint">
+            The passphrase encrypts the backup file. It is not the master
+            password, and without it the file cannot be read.
+          </p>
+        </template>
+
+        <p v-else class="warning">
+          These files hold the secret of every account in clear text. Anyone
+          who reads the file can generate the codes forever, so keep it where
+          you keep the rest of your accounts.
+        </p>
       </div>
 
       <p v-if="error" class="error" role="alert">{{ error }}</p>
 
       <footer>
         <button @click="emit('close')">Cancel</button>
-        <button class="primary" :disabled="busy || !secret" @click="run">
+        <button
+          class="primary"
+          :disabled="busy || (isBackup() && passphrase.length < MIN_LENGTH)"
+          @click="run"
+        >
           {{ busy ? "Exporting…" : "Export" }}
         </button>
       </footer>
@@ -272,6 +279,16 @@ input[type="password"] {
   margin: 0;
   font-size: 11px;
   color: var(--text-faint);
+}
+
+.warning {
+  margin: 4px 0 0;
+  padding: 9px 11px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  background: var(--accent-soft);
+  border-radius: 10px;
 }
 
 .error {

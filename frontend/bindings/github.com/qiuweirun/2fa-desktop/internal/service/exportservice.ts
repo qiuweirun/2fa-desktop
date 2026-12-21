@@ -10,9 +10,10 @@
  * so the accounts can be moved to another program or read with a phone
  * camera.
  * 
- * They hold the secrets in clear text, so the master password is asked
- * for before anything is written. The check happens here and not in the
- * interface, because the interface cannot be trusted to have asked.
+ * They hold the secrets in clear text. The vault has to be unlocked, and
+ * that is the whole condition: the master password is not asked for
+ * again. The key of the vault is in the memory of the program anyway,
+ * so a password on top of it would not stop anyone who can look there.
  * @module
  */
 
@@ -27,8 +28,8 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
  * One file per account would ask the user for a place thirty times, so
  * the pictures are gathered in a single archive.
  */
-export function ExportQR(path: string, password: string): $CancellablePromise<void> {
-    return $Call.ByID(1110587348, path, password);
+export function ExportQR(path: string): $CancellablePromise<void> {
+    return $Call.ByID(1110587348, path);
 }
 
 /**
@@ -37,6 +38,6 @@ export function ExportQR(path: string, password: string): $CancellablePromise<vo
  * It is the format the batch import reads, so a round trip through a
  * text file keeps every account.
  */
-export function ExportURI(path: string, password: string): $CancellablePromise<void> {
-    return $Call.ByID(2082244611, path, password);
+export function ExportURI(path: string): $CancellablePromise<void> {
+    return $Call.ByID(2082244611, path);
 }

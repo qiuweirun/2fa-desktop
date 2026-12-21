@@ -31,12 +31,10 @@ func newTestExportService(t *testing.T) (*ExportService, *core.Store) {
 	return NewExportService(vault), store
 }
 
-// TestExportURIAsksForTheMasterPassword checks that the secrets are not
-// written before the password of the vault is given.
-//
-// The files of this service hold the secrets in clear text, so the
-// password is the only thing between the vault and the disk.
-func TestExportURIAsksForTheMasterPassword(t *testing.T) {
+// TestExportURIWritesEveryAccount checks that the file holds the URI of
+// every account, with its secret, because that is what the other
+// authenticators read.
+func TestExportURIWritesEveryAccount(t *testing.T) {
 	svc, store := newTestExportService(t)
 	if _, err := store.Add(core.Account{
 		Name:    "Example",
@@ -50,14 +48,7 @@ func TestExportURIAsksForTheMasterPassword(t *testing.T) {
 	}
 
 	path := filepath.Join(t.TempDir(), "accounts.txt")
-	if err := svc.ExportURI(path, "the wrong password"); err == nil {
-		t.Fatal("the export must refuse a wrong password")
-	}
-	if _, err := os.Stat(path); err == nil {
-		t.Fatal("nothing may be written when the password is wrong")
-	}
-
-	if err := svc.ExportURI(path, masterPassword); err != nil {
+	if err := svc.ExportURI(path); err != nil {
 		t.Fatalf("ExportURI: %v", err)
 	}
 	data, err := os.ReadFile(path)
@@ -89,7 +80,7 @@ func TestExportURIRoundTrip(t *testing.T) {
 	}
 
 	path := filepath.Join(t.TempDir(), "accounts.txt")
-	if err := svc.ExportURI(path, masterPassword); err != nil {
+	if err := svc.ExportURI(path); err != nil {
 		t.Fatalf("ExportURI: %v", err)
 	}
 
@@ -121,10 +112,7 @@ func TestExportQRMakesAnArchive(t *testing.T) {
 	}
 
 	path := filepath.Join(t.TempDir(), "qr.zip")
-	if err := svc.ExportQR(path, "the wrong password"); err == nil {
-		t.Fatal("the export must refuse a wrong password")
-	}
-	if err := svc.ExportQR(path, masterPassword); err != nil {
+	if err := svc.ExportQR(path); err != nil {
 		t.Fatalf("ExportQR: %v", err)
 	}
 
@@ -146,14 +134,32 @@ func TestExportQRMakesAnArchive(t *testing.T) {
 }
 
 // TestExportRefusesALockedVault makes sure nothing leaves the program
-// while the vault is closed.
+// while the vault is closed. That is the only condition of an export.
 func TestExportRefusesALockedVault(t *testing.T) {
 	svc, store := newTestExportService(t)
 	store.Lock()
 
 	path := filepath.Join(t.TempDir(), "accounts.txt")
-	if err := svc.ExportURI(path, masterPassword); err == nil {
+	if err := svc.ExportURI(path); err == nil {
 		t.Fatal("the export must refuse a locked vault")
+	}
+	if err := svc.ExportQR(filepath.Join(t.TempDir(), "qr.zip")); err == nil {
+		t.Fatal("the export must refuse a locked vault")
+	}
+}
+
+// TestQRFileNameIsSafe checks that the name of an account, which is free
+// text, cannot break the archive.
+func TestQRFileNameIsSafe(t *testing.T) {
+	name := qrFileName(core.Account{
+		Name:    `Git/Hub: "a<b>c|d?e*f`,
+		Account: "alice@example.com",
+	})
+	if strings.ContainsAny(name, `/\:*?"<>|`) {
+		t.Fatalf("the name %q still holds a character a file system refuses", name)
+	}
+	if !strings.HasSuffix(name, ".png") {
+		t.Fatalf("the name %q is not a picture", name)
 	}
 }
 
